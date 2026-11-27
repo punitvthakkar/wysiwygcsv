@@ -75,7 +75,8 @@ const TYPE_META = {
   link: { icon: 'M3.9 12a3.1 3.1 0 0 1 3.1-3.1h4V7H7a5 5 0 0 0 0 10h4v-1.9H7A3.1 3.1 0 0 1 3.9 12zM8 13h8v-2H8v2zm9-6h-4v1.9h4a3.1 3.1 0 0 1 0 6.2h-4V17h4a5 5 0 0 0 0-10z', label: 'Link' },
   email: { icon: 'M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 4-8 5-8-5V6l8 5 8-5v2z', label: 'Email' },
 };
-const typeIcon = (t, size = 16) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="currentColor" aria-hidden="true"><path d="${TYPE_META[t].icon}"/></svg>`;
+const TYPE_GLYPH = { text: 'Aa', number: '#', email: '@', bool: '✓' };
+const typeIcon = (t, size = 16) => TYPE_GLYPH[t] ? `<span class="tg" style="--s:${size}px" aria-hidden="true">${TYPE_GLYPH[t]}</span>` : `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="currentColor" aria-hidden="true"><path d="${TYPE_META[t].icon}"/></svg>`;
 
 function colValue(col, s) {
   if (s == null || String(s).trim() === '') return NaN;
