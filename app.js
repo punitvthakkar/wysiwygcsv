@@ -135,6 +135,7 @@ function loadTable(res, name, { handle = null, from = null, draft = null, keepUn
     S.cols.push({ name: n || `Column ${colLetter(c)}`, ...inferColumn(rows, c, 0), fmt: {}, width: 120, hidden: false, deleted: false, filter: null, cache: null, range: null });
   }
   S.order = S.cols.map((_, i) => i);
+  S.groupBy = undefined; S.collapsed = new Set();
   autoWidths();
   restorePrefs();
   $('#search').value = '';
@@ -165,7 +166,7 @@ function range(c) {
   return (col.range = { min, max });
 }
 const numeric = col => col.type === 'number' || col.type === 'date';
-function invalidate() { for (const col of S.cols) { col.cache = null; col.range = null; } S.low = null; }
+function invalidate() { for (const col of S.cols) { col.cache = null; col.range = null; col.ucount = null; } S.low = null; }
 
 /* ---------------- View: search, filter, sort ---------------- */
 function makeTest(c) {
@@ -218,11 +219,12 @@ const host = {
   get rowH() { return Math.round(DENS[S.look.density] * (S.look.wrap ? 1.55 : 1)); },
   headH: 44,
   get intro() { return S.intro; },
-  rowClass: r => r & 1 ? 'g-row odd' : 'g-row',
+  rowClass: r => (r & 1 ? 'g-row odd' : 'g-row') + (r === S.sel.r ? ' cur' : ''),
   paintCell, paintHead,
   afterUpdate() { if (ed?.frozen) ed.el.style.left = grid.root.scrollLeft + grid.rnW + 'px'; },
-  get cardH() { const f = Math.min(5, Math.max(0, S.vis.length - 1)); return 52 + f * 22; },
-  paintCard,
+  get cardH() { return 58 + cardFields().length * 26; },
+  paintCard, paintGroup,
+  groups: cardGroups,
 };
 
 function computeVis() {
@@ -238,6 +240,7 @@ function render({ keepScroll = true } = {}) {
   clampSel();
   if (!keepScroll) { g.scrollTop = 0; g.scrollLeft = 0; $('#cards').scrollTop = 0; }
   if (S.mode === 'table') grid.layout(); else cards.layout();
+  renderGroupBar();
   $('#noResults').hidden = !!S.view.length || !S.data.length && !S.vis.length;
   if (!S.view.length) {
     const why = S.q ? `“${S.q}”` : 'these filters';
@@ -263,7 +266,7 @@ function showTable(from) {
 function closeTable() {
   endEdit(true); clearTimeout(draftTimer);
   if (S.dirty) saveDraft(true);
-  mn.go(() => { $('#table').hidden = true; $('#start').hidden = false; S.open = false; S.data = []; S.view = new Int32Array(0); listDrafts(); }, { type: 'back' });
+  mn.go(() => { $('#table').hidden = true; $('#start').hidden = false; S.open = false; S.data = []; S.view = new Int32Array(0); document.title = 'WYSIWYG CSV'; listDrafts(); }, { type: 'back' });
   if (S.dirty) mn.toast('Kept as an unsaved table');
 }
 
@@ -277,7 +280,7 @@ function renderMeta(n) {
   const N = S.data.length, shown = S.view.length;
   const rows = n != null ? plural(n, 'row') : shown !== N ? `${fmtN(shown)} of ${plural(N, 'row')}` : plural(N, 'row');
   $('#meta').innerHTML = `${S.dirty ? '<span class="dot" title="Unsaved edits"></span>' : ''}${rows} · ${plural(S.vis.length, 'column')} · ${DELIM_NAME[S.delim] || 'Custom'}`;
-  document.title = (S.dirty ? '• ' : '') + S.name + ' · wysiwygcsv';
+  document.title = (S.dirty ? '• ' : '') + S.name + ' · WYSIWYG CSV';
 }
 function renderChips() {
   const out = [];
@@ -354,19 +357,78 @@ function paintHead(el, c, fz) {
   const key = col.name + col.type + sort + !!col.filter;
   if (el._k !== key) {
     el._k = key;
-    el.innerHTML = `<span class="ti">${typeIcon(col.type, 14)}</span><span class="hn">${esc(col.name)}</span>${col.filter ? '<span class="fi" title="Filtered"></span>' : ''}${sort ? `<span class="si">${sort}</span>` : ''}<span class="rz" title="Drag to resize, double-click to fit"></span>`;
+    el.innerHTML = `<span class="ti">${typeIcon(col.type, 14)}</span><span class="hn">${esc(col.name)}</span>${col.filter ? '<span class="fi" title="Filtered"></span>' : ''}${sort ? `<span class="si">${sort}</span>` : ''}<svg class="hm" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 10l5 5 5-5z"/></svg><span class="rz" title="Drag to resize, double-click to fit"></span>`;
     el.title = `${col.name} · ${TYPE_META[col.type].label}`;
   }
 }
+function cellP(c, r) {
+  const col = S.cols[c];
+  if (!numeric(col) || (col.fmt.color !== 'bars' && col.fmt.color !== 'scale')) return null;
+  const v = nums(c)[r]; if (isNaN(v)) return null;
+  let { min, max } = range(c);
+  if (col.type === 'number') { min = Math.min(0, min); max = Math.max(0, max); }
+  return max > min ? (v - min) / (max - min) : 1;
+}
+const pillHTML = (raw, text) => `<span class="pill k${hashStr(raw.trim().toLowerCase()) % 8}">${esc(text)}</span>`;
+function groupCol() {
+  if (S.groupBy !== undefined) return S.groupBy != null && S.vis.includes(S.groupBy) ? S.groupBy : null;
+  return S.vis.find(c => S.cols[c].category) ?? null;
+}
+function cardTitleCol() { const g = groupCol(); return S.vis.find(c => c !== g && S.cols[c].type !== 'bool'); }
+function cardFields() { const g = groupCol(), t = cardTitleCol(); return S.vis.filter(c => c !== g && c !== t).slice(0, 5); }
+function groupKey(col, raw) {
+  const v = (raw ?? '').trim();
+  if (!v) return '';
+  if (col.type === 'date') { const t = parseDate(v, col.dmy); return isNaN(t) ? v : dfMonth.format(t); }
+  return v;
+}
+function cardGroups() {
+  const c = groupCol();
+  if (c == null) return null;
+  const col = S.cols[c], m = new Map();
+  for (let i = 0; i < S.view.length; i++) {
+    const k = groupKey(col, S.data[S.view[i]][c]);
+    let g = m.get(k);
+    if (!g) m.set(k, g = { key: k, raw: S.data[S.view[i]][c] ?? '', rows: [], first: i });
+    g.rows.push(i);
+  }
+  const gs = [...m.values()];
+  if (numeric(col) || col.type === 'bool') gs.sort((a, b) => (a.key === '') - (b.key === '') || a.first - b.first);
+  else gs.sort((a, b) => (a.key === '') - (b.key === '') || b.rows.length - a.rows.length || collator.compare(a.key, b.key));
+  if (numeric(col)) { const a = nums(c); gs.sort((x, y) => (x.key === '') - (y.key === '') || a[S.view[x.first]] - a[S.view[y.first]]); }
+  const total = S.view.length;
+  for (const g of gs) { g.collapsed = S.collapsed.has(g.key); g.share = g.rows.length / total; g.col = c; }
+  return gs;
+}
+function paintGroup(el, g) {
+  const col = S.cols[g.col];
+  const label = g.key === '' ? '<span class="mn-muted">No value</span>' : col.type === 'date' ? esc(g.key) : col.fmt.color === 'chips' || col.category ? pillHTML(g.raw, formatValue(col, g.raw)) : esc(formatValue(col, g.raw));
+  el._g = g;
+  el.setAttribute('aria-expanded', !g.collapsed);
+  el.innerHTML = `<i data-icon="expand" class="gchev"></i><span class="glabel">${label}</span><span class="gbar"><i style="width:${Math.max(2, g.share * 100).toFixed(1)}%"></i></span><span class="gcount mn-num">${fmtN(g.rows.length)}</span>`;
+}
 function paintCard(el, i) {
-  const r = S.view[i], row = S.data[r], [t, ...rest] = S.vis;
+  const r = S.view[i], row = S.data[r], t = cardTitleCol();
   const val = c => {
     const col = S.cols[c], raw = row[c] ?? '', text = formatValue(col, raw);
     if (!raw.trim()) return '<span class="mn-muted">–</span>';
-    return col.fmt.color === 'chips' ? `<span class="pill k${hashStr(raw.trim().toLowerCase()) % 8}">${esc(text)}</span>` : esc(text);
+    if (col.fmt.color === 'chips') return pillHTML(raw, text);
+    if (col.type === 'bool' && col.fmt.style === 'check') return `<span class="${nums(c)[r] ? 'yes' : 'no'}">${esc(text)}</span>`;
+    const p = cellP(c, r);
+    return p == null ? esc(text) : `<span class="cv">${esc(text)}</span><span class="cbar tone-${col.fmt.tone || 'a'}"><i style="width:${(p * 100).toFixed(1)}%"></i></span>`;
   };
-  el.innerHTML = `<span class="ct"><span>${t != null && (row[t] ?? '').trim() ? esc(formatValue(S.cols[t], row[t])) : 'Untitled row'}</span><span class="cn">#${fmtN(i + 1)}</span></span>` +
-    (rest.length ? `<dl>${rest.slice(0, 5).map(c => `<dt>${esc(S.cols[c].name)}</dt><dd>${val(c)}</dd>`).join('')}</dl>` : '');
+  const title = t != null && (row[t] ?? '').trim() ? esc(formatValue(S.cols[t], row[t])) : 'Untitled row';
+  el.className = 'card' + (i === S.sel.r ? ' sel' : '');
+  el.innerHTML = `<span class="ct"><span class="ctt">${title}</span><span class="cn mn-num">${fmtN(i + 1)}</span></span>` +
+    `<dl>${cardFields().map(c => `<dt>${esc(S.cols[c].name)}</dt><dd class="${S.cols[c].type === 'number' ? 'n' : ''}">${val(c)}</dd>`).join('')}</dl>`;
+}
+function renderGroupBar() {
+  const bar = $('#groupBar');
+  bar.hidden = S.mode !== 'cards' || !S.open;
+  if (bar.hidden) return;
+  const cur = groupCol(), cand = S.vis.filter(c => { const col = S.cols[c]; if (col.type === 'date' || col.type === 'bool' || col.category) return true; if (col.ucount == null) { const set = new Set(); for (const row of S.data) { set.add(row[c]); if (set.size > 40) break; } col.ucount = set.size; } return col.ucount <= 40 && col.ucount < S.data.length * 0.8; });
+  bar.innerHTML = `<span class="gb-l"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M3 5h8v6H3zm10 0h8v6h-8zM3 13h8v6H3zm10 0h8v6h-8z"/></svg>Group by</span>` +
+    [`<button class="mn-chip" data-group="" aria-pressed="${cur == null}">None</button>`, ...cand.map(c => `<button class="mn-chip" data-group="${c}" aria-pressed="${cur === c}">${typeIcon(S.cols[c].type, 14)}${esc(S.cols[c].name)}</button>`)].join('');
 }
 
 /* ---------------- Selection and status ---------------- */
@@ -458,7 +520,7 @@ function applyCells(list, k) {
     row[c] = v;
     const col = S.cols[c];
     if (col.cache) col.cache[r] = colValue(col, v);
-    col.range = null;
+    col.range = null; col.ucount = null;
     if (S.low) S.low[r] = row.join('\u0001').toLowerCase();
   }
   if (S.mode === 'table') grid.refresh(); else cards.refresh();
@@ -700,7 +762,7 @@ function stepRow(d) {
   const box = $('#rowFields');
   if (!reducedMotion()) box.animate([{ opacity: 0, translate: `${d * 24}px 0` }, { opacity: 1, translate: '0 0' }], { duration: 260, easing: 'cubic-bezier(.2,0,0,1)' });
   openRow(next);
-  setSel(next, S.sel.c); grid.scrollToCell(next, S.sel.c);
+  setSel(next, S.sel.c); grid.scrollToCell(next, S.sel.c); if (S.mode === 'cards') { cards.refresh(); }
 }
 
 function syncLook() {
@@ -829,7 +891,7 @@ function savePrefs() {
   prefTimer = setTimeout(() => {
     const cols = {};
     S.cols.forEach(c => { if (!c.deleted) cols[c.name] = { fmt: c.fmt, width: c.width, hidden: c.hidden, type: c.type }; });
-    jset(prefKey(), { cols, sort: S.sort && S.cols[S.sort.c].name, at: Date.now() });
+    jset(prefKey(), { cols, sort: S.sort && S.cols[S.sort.c].name, group: S.groupBy === undefined ? undefined : S.groupBy == null ? '' : S.cols[S.groupBy].name, at: Date.now() });
   }, 400);
 }
 function restorePrefs() {
@@ -838,6 +900,8 @@ function restorePrefs() {
   S.cols.forEach(col => { const q = p.cols?.[col.name]; if (q) { col.fmt = q.fmt || {}; col.width = q.width || col.width; col.hidden = !!q.hidden; if (q.type && q.type !== col.type) setType(col, q.type); } });
   const sc = S.cols.findIndex(c => c.name === p.sort);
   if (sc >= 0) S.sort = { c: sc, dir: 'asc' };
+  if (p.group === '') S.groupBy = null;
+  else if (p.group) { const gc = S.cols.findIndex(c => c.name === p.group); if (gc >= 0) S.groupBy = gc; }
 }
 function autoStyle() {
   S.cols.forEach(col => { if (col.category) { col.fmt.color = 'chips'; col.width += 24; } if (col.type === 'bool') col.fmt.style = 'check'; });
@@ -983,7 +1047,16 @@ function wire() {
     else if (e.key === '?' && !inField && !document.querySelector('dialog[open]')) { e.preventDefault(); mn.sheet('keysSheet'); }
   });
 
-  $('#cards').addEventListener('click', e => { const c = e.target.closest('.card'); if (c) openRow(c._r); });
+  $('#cards').addEventListener('click', e => {
+    const h = e.target.closest('.cl-head');
+    if (h) { const k = h._g.key; S.collapsed.has(k) ? S.collapsed.delete(k) : S.collapsed.add(k); mn.haptic('tick'); const st = cards.root.scrollTop; if (h.parentElement === cards.sticky) cards.root.scrollTop = cards.blocks.find(b => b.t === 'h' && b.g.key === k)?.y ?? st; cards.layout(); return; }
+    const c = e.target.closest('.card'); if (c) { S.sel.r = S.sel.ar = c._r; openRow(c._r); }
+  });
+  $('#groupBar').addEventListener('click', e => {
+    const b = e.target.closest('[data-group]'); if (!b) return;
+    mn.go(() => { S.groupBy = b.dataset.group === '' ? null : +b.dataset.group; S.collapsed = new Set(); cards.root.scrollTop = 0; cards.layout(); renderGroupBar(); });
+    savePrefs(); mn.haptic('tick');
+  });
 
   $('#colName').addEventListener('change', e => { const v = e.target.value.trim(), c = colC; if (!v || v === S.cols[c].name) { e.target.value = S.cols[c].name; return; } doOp({ t: 'rename', c, from: S.cols[c].name, to: v }); renderMeta(); });
   $('#colName').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } });

@@ -1,5 +1,5 @@
 {
-  "name": "wysiwygcsv",
+  "name": "WYSIWYG CSV",
   "short_name": "CSV",
   "description": "See any CSV file as a clean, formatted table. Edit, sort, filter and save.",
   "start_url": "./",

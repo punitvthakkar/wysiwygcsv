@@ -4,7 +4,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>wysiwygcsv</title>
+<title>WYSIWYG CSV</title>
 <meta name="description" content="See any CSV file as a clean, formatted table. Edit, sort, filter and save, on phone or desktop.">
 <meta name="theme-color" content="#00685D">
 <link rel="manifest" href="manifest.webmanifest">
@@ -29,12 +29,11 @@
   <div class="start-in mn-stack" style="--gap: 24px">
     <header class="topline">
       <span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>
-      <span class="wordmark">wysiwygcsv</span>
+      <span class="wordmark">WYSIWYG <b>CSV</b></span>
       <span class="mn-spacer"></span>
       <button class="mn-icon-btn" id="themeQuick" aria-label="Switch light or dark" title="Light or dark"><i data-icon="dark"></i></button>
       <button class="mn-icon-btn" data-sheet="lookSheet" aria-label="Settings" title="Settings"><i data-icon="settings"></i></button>
     </header>
-    <h1 class="hello">Your CSV, as a <span class="wiggle">table</span></h1>
 
     <div id="dropArea">
       <label class="mn-drop hero" id="drop">
@@ -110,6 +109,7 @@
     </div>
   </header>
   <div class="chips mn-chips" id="chips"></div>
+  <div class="groupbar mn-chips" id="groupBar" hidden></div>
   <div class="stage">
     <div class="grid" id="grid" tabindex="0" role="grid" aria-label="Table"></div>
     <div class="cards" id="cards" hidden></div>

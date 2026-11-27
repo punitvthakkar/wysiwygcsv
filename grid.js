@@ -47,6 +47,7 @@ class Grid {
   }
   update() {
     const st = this.root.scrollTop, vh = this.root.clientHeight || 600, rh = this.rowH;
+    this.root.classList.toggle('sy', st > 0); this.root.classList.toggle('sx', this.root.scrollLeft > 0);
     const r0 = Math.max(0, Math.floor((st - this.headH) / rh) - 6);
     const r1 = Math.min(this.count - 1, Math.ceil((st + vh - this.headH) / rh) + 6);
     const [c0, c1] = this.colRange();
@@ -140,43 +141,69 @@ class Grid {
   }
 }
 
-// Virtual card list: fixed-height cards laid out in as many columns as fit.
+// Virtual card list: fixed-height cards in as many columns as fit, optionally under collapsible group headers.
 class CardList {
   constructor(root, host) {
     this.root = root; this.host = host;
-    root.innerHTML = '<div class="cl-body"></div>';
-    this.body = root.firstChild; this.live = new Map(); this.free = [];
+    root.innerHTML = '<div class="cl-sticky"></div><div class="cl-body"></div>';
+    this.sticky = root.firstChild; this.body = root.lastChild;
+    this.live = new Map(); this.free = { h: [], r: [] }; this.blocks = [];
     root.addEventListener('scroll', () => this.update(), { passive: true });
-    new ResizeObserver(() => this.layout()).observe(root);
+    new ResizeObserver(() => { if (this.root.clientWidth !== this.w0) this.layout(); }).observe(root);
   }
   layout() {
-    const w = this.root.clientWidth - 32;
-    this.k = Math.max(1, Math.floor((w + 12) / 332));
-    this.cw = (w - (this.k - 1) * 12) / this.k;
-    this.ch = this.host.cardH; this.count = this.host.rowCount();
-    this.body.style.height = Math.ceil(this.count / this.k) * (this.ch + 12) + 'px';
-    for (const el of this.live.values()) { el.remove(); }
-    this.live.clear(); this.free = [];
+    this.w0 = this.root.clientWidth;
+    const w = this.w0 - 32, HEAD = 56, GAP = 12;
+    this.k = Math.max(1, Math.floor((w + GAP) / 312));
+    this.ch = this.host.cardH;
+    const groups = this.groups = this.host.groups(), blocks = [];
+    let y = 12;
+    const rows = (n, g) => { for (let i = 0; i < n; i += this.k) { blocks.push({ t: 'r', y, g, from: i, to: Math.min(n, i + this.k) }); y += this.ch + GAP; } };
+    if (!groups) rows(this.host.rowCount(), null);
+    else for (const g of groups) { blocks.push({ t: 'h', y, g, h: HEAD }); y += HEAD; if (!g.collapsed) rows(g.rows.length, g); y += 8; }
+    blocks.forEach(b => { b.h ||= this.ch; });
+    this.blocks = blocks;
+    this.body.style.height = y + 16 + 'px';
+    for (const [, el] of this.live) el.remove();
+    this.live.clear(); this.free = { h: [], r: [] };
     this.update();
   }
   update() {
-    if (!this.k) return;
-    const st = this.root.scrollTop, vh = this.root.clientHeight || 600, rh = this.ch + 12;
-    const r0 = Math.max(0, Math.floor(st / rh) - 2) * this.k;
-    const r1 = Math.min(this.count - 1, (Math.ceil((st + vh) / rh) + 2) * this.k - 1);
-    for (const [i, el] of this.live) if (i < r0 || i > r1) { this.live.delete(i); this.free.push(el); el.style.display = 'none'; }
-    for (let i = r0; i <= r1; i++) {
+    const st = this.root.scrollTop, vh = this.root.clientHeight || 600, B = this.blocks;
+    let lo = 0, hi = B.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (B[m].y + B[m].h < st - 300) lo = m + 1; else hi = m; }
+    const keep = new Set();
+    for (let i = lo; i < B.length && B[i].y < st + vh + 300; i++) {
+      keep.add(i);
       if (this.live.has(i)) continue;
-      let el = this.free.pop();
-      if (!el) { el = document.createElement('button'); el.className = 'card'; this.body.appendChild(el); }
-      el.style.display = '';
-      this.live.set(i, el);
-      el._r = i;
-      el.style.top = Math.floor(i / this.k) * rh + 'px';
-      el.style.left = 16 + (i % this.k) * (this.cw + 12) + 'px';
-      el.style.width = this.cw + 'px'; el.style.height = this.ch + 'px';
-      this.host.paintCard(el, i);
+      const b = B[i], el = this.free[b.t].pop() || this.make(b.t);
+      el.style.display = ''; el.style.top = b.y + 'px';
+      this.live.set(i, el); this.paint(el, b);
+    }
+    for (const [i, el] of this.live) if (!keep.has(i)) { this.live.delete(i); el.style.display = 'none'; this.free[el._t].push(el); }
+    if (this.groups) {
+      let cur = null;
+      for (let i = Math.min(lo + 3, B.length - 1); i >= 0; i--) if (B[i].t === 'h' && B[i].y <= st) { cur = B[i]; break; }
+      const show = cur && st > cur.y + 4;
+      this.sticky.classList.toggle('on', !!show);
+      if (show && this.sticky._g !== cur.g) { this.sticky._g = cur.g; this.sticky.innerHTML = ''; const h = this.make('h', this.sticky); this.host.paintGroup(h, cur.g); }
     }
   }
-  refresh() { for (const [i, el] of this.live) this.host.paintCard(el, i); }
+  make(t, parent = this.body) {
+    const el = document.createElement(t === 'h' ? 'button' : 'div');
+    el._t = t; el.className = t === 'h' ? 'cl-head' : 'cl-row';
+    if (t === 'r') el.style.gridTemplateColumns = `repeat(${this.k}, minmax(0, 1fr))`;
+    parent.appendChild(el);
+    return el;
+  }
+  paint(el, b) {
+    if (b.t === 'h') return this.host.paintGroup(el, b.g);
+    el.style.height = this.ch + 'px';
+    const n = b.to - b.from;
+    while (el.children.length < n) { const c = document.createElement('button'); c.className = 'card'; el.appendChild(c); }
+    while (el.children.length > n) el.lastChild.remove();
+    for (let j = 0; j < n; j++) { const c = el.children[j], i = b.g ? b.g.rows[b.from + j] : b.from + j; c._r = i; this.host.paintCard(c, i); }
+  }
+  refresh() { for (const [i, el] of this.live) this.paint(el, this.blocks[i]); }
+  scrollToRow(i) { const b = this.blocks.find(b => b.t === 'r' && (b.g ? b.g.rows.slice(b.from, b.to).includes(i) : i >= b.from && i < b.to)); if (b) this.root.scrollTop = b.y - 60; }
 }

@@ -1,4 +1,6 @@
-# wysiwygcsv
+# WYSIWYG CSV
+
+Live: https://punitvthakkar.github.io/wysiwygcsv/
 
 Open a CSV file and see it as a clean, formatted table. Sort, filter, search, edit and save it, on a phone or a desktop. Nothing leaves the device.
 
@@ -32,7 +34,8 @@ Open `index.html` in a browser, or serve the folder over http(s) to get offline 
   - Copy and paste blocks to and from spreadsheets.
   - Delete clears cells, and Ctrl/⌘ + Delete removes rows.
   - Every change can be undone (500 steps).
-- **Phones:** tools sit in a bar at the bottom. Tap a cell twice, or tap a row number, to open the whole row as a form. Swipe sideways in that form to go to the next row. The card view shows each row as a card.
+- **Card view:** the grid button shows each row as a card. "Group by" sorts the cards under collapsible headers for any column with a manageable number of values. Dates group by month. Each header shows its count and share, and the current group stays pinned at the top while you scroll. The choice is remembered per file.
+- **Phones:** tools sit in a bar at the bottom. Tap a cell twice, or tap a row number, to open the whole row as a form. Swipe sideways in that form to go to the next row.
 - **Look:** row height, font, stripes, grid lines, row numbers, pinned first column and text wrapping. App theme (auto, light, dark) and motion level. Formats and widths are remembered per file.
 - **Saving:** Save writes back to the opened file where the browser allows it. Otherwise it asks where to save or downloads a copy. "Save a copy as…" exports CSV, TSV, JSON, a standalone web page or Markdown, for all rows or only the rows in view, with raw or formatted values. Unsaved edits are kept in IndexedDB and listed on the start screen for 30 days.
 - **Installed app:** a service worker caches the app. The manifest registers it as a handler for `.csv`, `.tsv` and `.txt` files.
