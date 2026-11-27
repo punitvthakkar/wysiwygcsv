@@ -1,0 +1,5 @@
+tracker/
+tracker.html
+.DS_Store
+*.png
+!icons/*.png
