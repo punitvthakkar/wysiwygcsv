@@ -260,6 +260,8 @@ html[data-dragging] .mn-drop .cta.over { display: inline-flex; animation: pop .4
 .groupbar[hidden] { display: none; }
 .gb-l { display: inline-flex; align-items: center; gap: 6px; margin-right: 4px; color: var(--muted); font: 600 13px/1 var(--mn-font-plain); white-space: nowrap; }
 .groupbar .mn-chip .tg, .groupbar .mn-chip svg { margin-right: 2px; opacity: .8; }
+.groupbar .gn { margin-left: 6px; padding: 0 6px; border-radius: var(--r-full); background: color-mix(in oklab, currentColor 10%, transparent); font: 600 11px/18px var(--mono); }
+.groupbar .mn-chip.weak { opacity: .6; }
 
 .noresults { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; background: var(--md-sys-color-surface-container-lowest); }
 .noresults[hidden] { display: none; }

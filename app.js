@@ -422,13 +422,22 @@ function paintCard(el, i) {
   el.innerHTML = `<span class="ct"><span class="ctt">${title}</span><span class="cn mn-num">${fmtN(i + 1)}</span></span>` +
     `<dl>${cardFields().map(c => `<dt>${esc(S.cols[c].name)}</dt><dd class="${S.cols[c].type === 'number' ? 'n' : ''}">${val(c)}</dd>`).join('')}</dl>`;
 }
+function distinct(c) {
+  const col = S.cols[c];
+  if (col.ucount == null) { const set = new Set(); for (const row of S.data) { set.add((row[c] ?? '').trim()); if (set.size > 5000) break; } col.ucount = set.size; }
+  return col.ucount;
+}
 function renderGroupBar() {
   const bar = $('#groupBar');
   bar.hidden = S.mode !== 'cards' || !S.open;
   if (bar.hidden) return;
-  const cur = groupCol(), cand = S.vis.filter(c => { const col = S.cols[c]; if (col.type === 'date' || col.type === 'bool' || col.category) return true; if (col.ucount == null) { const set = new Set(); for (const row of S.data) { set.add(row[c]); if (set.size > 40) break; } col.ucount = set.size; } return col.ucount <= 40 && col.ucount < S.data.length * 0.8; });
+  const cur = groupCol(), n = S.data.length;
+  const fit = c => { const col = S.cols[c], u = distinct(c); return col.type === 'date' || col.type === 'bool' || col.category || (u <= 40 && u < n * 0.8) ? 0 : u < n * 0.8 ? 1 : 2; };
+  const cols = S.vis.map(c => [c, fit(c)]).sort((a, b) => a[1] - b[1]);
+  const count = c => { const u = distinct(c); return S.cols[c].type === 'date' ? 'by month' : u > 5000 ? '5K+' : fmtN(u); };
   bar.innerHTML = `<span class="gb-l"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M3 5h8v6H3zm10 0h8v6h-8zM3 13h8v6H3zm10 0h8v6h-8z"/></svg>Group by</span>` +
-    [`<button class="mn-chip" data-group="" aria-pressed="${cur == null}">None</button>`, ...cand.map(c => `<button class="mn-chip" data-group="${c}" aria-pressed="${cur === c}">${typeIcon(S.cols[c].type, 14)}${esc(S.cols[c].name)}</button>`)].join('');
+    [`<button class="mn-chip" data-group="" aria-pressed="${cur == null}">None</button>`,
+     ...cols.map(([c, f]) => `<button class="mn-chip${f === 2 ? ' weak' : ''}" data-group="${c}" aria-pressed="${cur === c}" title="${f === 2 ? 'Almost every value is different' : ''}">${typeIcon(S.cols[c].type, 14)}${esc(S.cols[c].name)}<span class="gn">${count(c)}</span></button>`)].join('');
 }
 
 /* ---------------- Selection and status ---------------- */
@@ -975,6 +984,7 @@ function wire() {
 
   $('#mExport').onclick = () => { $('#menu').hidePopover(); openExport(); };
   $('#mCopyMd').onclick = async () => { $('#menu').hidePopover(); try { await navigator.clipboard.writeText(toMarkdown(tableRows({ inView: true, shown: true }))); mn.toast(`Copied ${plural(S.view.length, 'row')} as Markdown`); } catch { mn.toast("Couldn't reach the clipboard"); } };
+  $('#mGroup').onclick = () => { $('#menu').hidePopover(); if (S.mode !== 'cards') $('#viewBtn').click(); setTimeout(() => { $('#groupBar [aria-pressed=true]')?.focus(); }, 450); };
   $('#mAddRow').onclick = () => { $('#menu').hidePopover(); addRow(); };
   $('#mAddCol').onclick = () => { $('#menu').hidePopover(); const id = addColumn(S.sel.c); openCol(id); $('#colName').select(); };
   $('#mHeader').onclick = () => { $('#menu').hidePopover(); doOp({ t: 'header', to: !S.header }); mn.toast(S.header ? 'First row is now the header' : 'First row is now data', { action: 'Undo', onAction: undo }); };
@@ -1166,7 +1176,11 @@ function wire() {
   addEventListener('beforeunload', e => { if (S.dirty) { saveDraft(true); } });
 
   if ('launchQueue' in window) launchQueue.setConsumer(async p => { if (p.files?.length) { const h = p.files[0]; openFile(await h.getFile(), h); } });
-  if (location.protocol.startsWith('http') && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if (location.protocol.startsWith('http') && 'serviceWorker' in navigator) {
+    const had = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !S.open) location.reload(); });
+  }
   document.querySelectorAll('.mn-seg > button:not([aria-pressed])').forEach(b => b.setAttribute('aria-pressed', 'false'));
   listDrafts();
   window.wysiwygcsv = { S, openText, render };
